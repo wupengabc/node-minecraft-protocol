@@ -18,7 +18,8 @@ module.exports = {
   entityMetadataLoop: [readEntityMetadata, writeEntityMetadata, sizeOfEntityMetadata],
   topBitSetTerminatedArray: [readTopBitSetTerminatedArray, writeTopBitSetTerminatedArray, sizeOfTopBitSetTerminatedArray],
   lpVec3: [readLpVec3, writeLpVec3, sizeOfLpVec3],
-  vecDelta: [readVecDelta, writeVecDelta, sizeOfVecDelta]
+  vecDelta: [(buffer, offset) => readVecDelta(buffer, offset, false), (value, buffer, offset) => writeVecDelta(value, buffer, offset, false), value => sizeOfVecDelta(value, false)],
+  vecDeltaWithStart: [(buffer, offset) => readVecDelta(buffer, offset, true), (value, buffer, offset) => writeVecDelta(value, buffer, offset, true), value => sizeOfVecDelta(value, true)]
 }
 
 // 26.3 ClientboundMoveEntityPacket.Pos/PosRot replaced the flat `short dx/dy/dz`
@@ -36,7 +37,7 @@ module.exports = {
 // list. VecDelta.Stepped.decode updates its base after each step.
 const VEC_DELTA_SCALE = 4096
 
-function readVecDelta (buffer, offset) {
+function readVecDelta (buffer, offset, withStart) {
   const start = offset
   let packed = 0
   let shift = 0
@@ -55,7 +56,12 @@ function readVecDelta (buffer, offset) {
   let xa = 0
   let ya = 0
   let za = 0
+  let startImmediately
   if (stepCount > 0) {
+    if (withStart) {
+      if (offset >= buffer.length) throw new PartialReadError('vecDelta: unexpected end reading start flag')
+      startImmediately = buffer[offset++] !== 0
+    }
     for (let i = 0; i < stepCount; i++) {
       let ticks = 0
       let tshift = 0
@@ -87,18 +93,20 @@ function readVecDelta (buffer, offset) {
       dX: xa / VEC_DELTA_SCALE,
       dY: ya / VEC_DELTA_SCALE,
       dZ: za / VEC_DELTA_SCALE,
-      steps
+      steps,
+      ...(startImmediately === undefined ? {} : { startImmediately })
     },
     size: offset - start
   }
 }
 
-function writeVecDelta (value, buffer, offset) {
+function writeVecDelta (value, buffer, offset, withStart) {
   const steps = value.steps || []
   const stepCount = steps.length
   const packed = ((stepCount << 1) | (value.onGround ? 1 : 0)) >>> 0
   offset = writeVarInt(packed, buffer, offset)
   if (stepCount > 0) {
+    if (withStart) offset = buffer.writeUInt8(value.startImmediately ? 1 : 0, offset)
     for (const step of steps) {
       offset = writeVarInt(step.ticks, buffer, offset)
       offset = buffer.writeInt16BE(Math.round(step.x * VEC_DELTA_SCALE), offset)
@@ -113,10 +121,11 @@ function writeVecDelta (value, buffer, offset) {
   return offset
 }
 
-function sizeOfVecDelta (value) {
+function sizeOfVecDelta (value, withStart) {
   const steps = value.steps || []
   let size = sizeOfVarInt(((steps.length << 1) | (value.onGround ? 1 : 0)) >>> 0)
   if (steps.length > 0) {
+    if (withStart) size++
     for (const step of steps) size += sizeOfVarInt(step.ticks) + 6
   } else {
     size += 6
@@ -388,8 +397,18 @@ function readTopBitSetTerminatedArray (buffer, offset, { type }) {
   while (true) {
     if (cursor + 1 > buffer.length) { throw new PartialReadError() }
     item = buffer.readUInt8(cursor)
-    buffer[cursor] = buffer[cursor] & 127 // removes top bit
-    const results = this.read(buffer, cursor, type, {})
+    let results
+    if ((item & 128) === 0) {
+      results = this.read(buffer, cursor, type, {})
+    } else {
+      // Decode the slot without its continuation bit, but preserve the wire bytes.
+      buffer[cursor] = item & 127
+      try {
+        results = this.read(buffer, cursor, type, {})
+      } finally {
+        buffer[cursor] = item
+      }
+    }
     values.push(results.value)
     cursor += results.size
     if ((item & 128) === 0) { // check if top bit is set, if not last value

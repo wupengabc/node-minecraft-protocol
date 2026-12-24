@@ -25,10 +25,12 @@ module.exports = function (client, server, { version, fallbackVersion }) {
           client._hasBundlePacket = fallback.supportFeature('hasBundlePacket')
         } else {
           client.end('Protocol version ' + client.protocolVersion + ' is not supported')
+          return
         }
       }
     } else if (client.protocolVersion !== server.mcversion.version && packet.nextState !== 1) {
       client.end('Wrong protocol version, expected: ' + server.mcversion.version + ' and you are using: ' + client.protocolVersion)
+      return
     }
 
     if (packet.nextState === 1) {

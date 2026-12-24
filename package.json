@@ -1,6 +1,6 @@
 {
   "name": "@wp2508/minecraft-protocol",
-  "version": "1.69.9",
+  "version": "1.69.10",
   "description": "Parse and serialize minecraft packets, plus authentication and encryption.",
   "main": "src/index.js",
   "types": "src/index.d.ts",
@@ -51,7 +51,7 @@
     "minecraft-wrap": "^1.2.3",
     "mocha": "^11.0.1",
     "power-assert": "^1.0.0",
-    "prismarine-registry": "npm:@wp2508/prismarine-registry@^1.12.1",
+    "prismarine-registry": "npm:@wp2508/prismarine-registry@^1.12.2",
     "standard": "^17.0.0"
   },
   "dependencies": {
@@ -62,15 +62,15 @@
     "debug": "^4.3.2",
     "endian-toggle": "^0.0.0",
     "lodash.merge": "^4.3.0",
-    "minecraft-data": "npm:@wp2508/minecraft-data@^3.111.8",
+    "minecraft-data": "npm:@wp2508/minecraft-data@^3.111.9",
     "minecraft-folder-path": "^1.2.0",
     "node-fetch": "^2.6.1",
     "node-rsa": "^0.4.2",
     "prismarine-auth": "^3.1.1",
-    "prismarine-chat": "npm:@wp2508/prismarine-chat@1.13.4",
+    "prismarine-chat": "npm:@wp2508/prismarine-chat@1.13.5",
     "prismarine-nbt": "^2.5.0",
     "prismarine-realms": "^1.2.0",
-    "protodef": "npm:@wp2508/protodef@1.19.2",
+    "protodef": "npm:@wp2508/protodef@1.19.4",
     "readable-stream": "^4.1.0",
     "uuid-1345": "^1.0.1",
     "yggdrasil": "^1.4.0"

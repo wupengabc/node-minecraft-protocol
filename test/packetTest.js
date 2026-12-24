@@ -4,6 +4,8 @@ const mc = require('../')
 const Client = mc.Client
 const Server = mc.Server
 const net = require('net')
+const { inspect } = require('util')
+const { createPeer, deriveSession } = require('../src/transforms/sessionKeys')
 const assert = require('power-assert')
 const getFieldInfo = require('protodef').utils.getFieldInfo
 const getField = require('protodef').utils.getField
@@ -55,7 +57,56 @@ const nbtValue = {
   }
 }
 
-function getFixedPacketPayload (version, packetName) {
+function getFixedPacketPayload (version, packetName, toServer) {
+  if (version.version >= 778) {
+    if (packetName === 'declare_commands') {
+      return {
+        nodes: [
+          { flags: { command_node_type: 0 }, children: [1] },
+          { flags: { command_node_type: 1 }, children: [2], extraNodeData: { name: 'say' } },
+          { flags: { command_node_type: 2, has_command: 1 }, children: [], extraNodeData: { name: 'message', parser: 'minecraft:message' } }
+        ],
+        rootIndex: 0
+      }
+    }
+    if (packetName === 'encryption_begin') {
+      const host = createPeer()
+      const challenge = { salt: 1n, serverId: 'server', publicKey: host.publicKey, shouldAuthenticate: true }
+      if (!toServer) return challenge
+      const peer = createPeer()
+      const { signature } = deriveSession(peer, host.publicKey, version.version, challenge, 'PacketFixture', false)
+      return { publicKey: peer.publicKey, signature }
+    }
+  }
+  if (version.version >= 776) {
+    if (packetName === 'server_links') return { links: [{ hasKnownType: true, knownType: 'website', link: 'https://example.com/' }] }
+    if (packetName === 'custom_click_action') return { id: 'minecraft:test', nbt: nbtValue }
+    if (packetName === 'set_game_rule') {
+      // 26.4.1 changed the name to a registry ID; 0 is a boolean game rule.
+      return { entries: [{ ...(version.version >= 779 ? { ruleId: 0 } : { name: 'minecraft:advance_time' }), value: 'true' }] }
+    }
+    if (packetName === 'entity_action') return { entityId: 1, actionId: 'start_sprinting', jumpBoost: 0 }
+    if (packetName === 'set_projectile_power') return { id: 1, accelerationPower: 0.1 }
+    if (packetName === 'map_chunk') {
+      // 24 all-air overworld sections: two zero shorts and two singleton palettes.
+      const chunkData = Buffer.alloc(24 * 8)
+      const emptyMask = version.version >= 777 ? Buffer.alloc(0) : []
+      const emptyBlockLight = version.version >= 777 ? Buffer.from([0xff, 0xff, 0xff, 3]) : [[0, 0x3ffffff]]
+      return {
+        x: 2,
+        z: -3,
+        heightmaps: [{ type: 'motion_blocking', data: Array(37).fill([0, 0]) }],
+        chunkData,
+        blockEntities: [],
+        skyLightMask: emptyMask,
+        blockLightMask: emptyMask,
+        emptySkyLightMask: emptyMask,
+        emptyBlockLightMask: emptyBlockLight,
+        skyLight: [],
+        blockLight: []
+      }
+    }
+  }
   if (packetName === 'teams') {
     if (version['>=']('1.21.6')) {
       return {
@@ -157,6 +208,7 @@ function getFixedPacketPayload (version, packetName) {
 
 const values = {
   i32: 123456,
+  u32: 123456,
   i16: -123,
   u16: 123,
   varint: 1,
@@ -238,9 +290,10 @@ const values = {
   count: 1, // TODO : might want to set this to a correct value
   bool: true,
   f64: 99999.2222,
-  f32: -333.444,
+  f32: -3.5,
   slot: slotValue,
   Slot: slotValue,
+  ItemStackTemplate: { itemId: 1, itemCount: 1, addedComponentCount: 0, removedComponentCount: 0, components: [], removeComponents: [] },
   UntrustedSlot: slotValue,
   HashedSlot: slotValue,
   SlotComponent: {
@@ -303,7 +356,7 @@ const values = {
     })
     return results
   },
-  mapper: '',
+  mapper: ({ mappings }) => Object.values(mappings)[0],
   tags: [{ tagName: 'hi', entries: [1, 2, 3, 4, 5] }],
   ingredient: [slotValue],
   particleData: null,
@@ -350,7 +403,7 @@ const values = {
     particleId: 0,
     data: null
   },
-  Particle: {},
+  Particle: { type: 'explosion' },
   SpawnInfo: {
     dimension: 0,
     name: 'minecraft:overworld',
@@ -359,10 +412,11 @@ const values = {
       1191958278
     ],
     gamemode: 'survival',
-    previousGamemode: 255,
+    previousGamemode: 0,
     isDebug: false,
     isFlat: false,
-    portalCooldown: 0
+    portalCooldown: 0,
+    seaLevel: 63
   },
   MovementFlags: {
     onGround: true,
@@ -397,6 +451,7 @@ const values = {
     }]
   },
   optvarint: 1,
+  optionalVarInt: 1,
   chat_session: {
     uuid: '00112233-4455-6677-8899-aabbccddeeff',
     publicKey: {
@@ -420,23 +475,27 @@ const values = {
     filtering: false
   },
   lpVec3: { x: 0, y: 0, z: 0 },
+  vecDelta: { dX: 0, dY: 0, dZ: 0, onGround: false, steps: [] },
+  vecDeltaWithStart: { dX: 0, dY: 0, dZ: 0, onGround: false, steps: [] },
+  PositionPath: { type: 'linear', path: { endPosition: { x: 10.25, y: 64, z: -4.5 } } },
+  PositionAndRotation: { position: { x: 10.25, y: 64, z: -4.5 }, yaw: 90, pitch: 5 },
+  BlockHitResult: { location: { x: 10, y: 64, z: 3 }, direction: 1, cursorX: 0.5, cursorY: 1, cursorZ: 0.25, insideBlock: false, worldBorderHit: false },
   ExplosionParticleEntry: {
     data: { // ExplosionParticleInfo
-      particle: {
-        particleId: 0,
-        data: null
-      },
-      speed: 0,
-      scaling: 0
+      particle: { type: 'explosion' },
+      speed: 0.25,
+      scaling: 1
     },
     weight: 1
   },
-  DebugSubscriptionDataType: 0,
+  DebugSubscriptionDataType: 'NeighborUpdates',
   DebugSubscriptionUpdate: {
-    type: 0
+    type: 'NeighborUpdates',
+    payload: { pos: { x: 10, y: 64, z: 3 } }
   },
   DebugSubscriptionEvent: {
-    type: 0
+    type: 'NeighborUpdates',
+    value: { pos: { x: 10, y: 64, z: 3 } }
   },
   RespawnData: {
     globalPos: {
@@ -504,21 +563,34 @@ for (const supportedVersion of mc.supportedVersions) {
       })
       client.end()
     })
-    let packetInfo
+    function addPacketTest (state, direction, name, type) {
+      it(`${state},${direction === 'toServer' ? 'Server' : 'Client'}Bound,packet_${name}`,
+        callTestPacket(mcData, name, type, state, direction === 'toServer'))
+    }
     Object.keys(packets).filter(function (state) { return state !== 'types' })
       .forEach(function (state) {
         Object.keys(packets[state]).forEach(function (direction) {
-          Object.keys(packets[state][direction].types)
+          const { types } = packets[state][direction]
+          if (version.version >= 776) {
+            const [name, payload] = types.packet[1]
+            for (const packetName of Object.values(name.type[1].mappings)) {
+              let type = payload.type[1].fields[packetName]
+              while (typeof type === 'string' && type !== 'void' && (types[type] ?? packets.types[type])) {
+                const definition = types[type] ?? packets.types[type]
+                if (definition === 'native') break
+                type = definition
+              }
+              addPacketTest(state, direction, packetName, type)
+            }
+            return
+          }
+          Object.keys(types)
             .filter(function (packetName) {
               return packetName !== 'packet' && packetName.startsWith('packet_')
             })
             .forEach(function (packetName) {
-              packetInfo = packets[state][direction].types[packetName]
-              packetInfo = packetInfo || null
               if (packetName.includes('bundle_delimiter')) return // not a real packet
-              if (['packet_set_projectile_power', 'packet_debug_sample_subscription'].includes(packetName)) return
-              it(state + ',' + (direction === 'toServer' ? 'Server' : 'Client') + 'Bound,' + packetName,
-                callTestPacket(mcData, packetName.substr(7), packetInfo, state, direction === 'toServer'))
+              addPacketTest(state, direction, packetName.slice(7), types[packetName])
             })
         })
       })
@@ -532,45 +604,81 @@ for (const supportedVersion of mc.supportedVersions) {
 
     function testPacket (mcData, packetName, packetInfo, state, toServer, done) {
       // empty object uses default values
-      const packet = getFixedPacketPayload(mcData.version, packetName) || getValue(packetInfo, {})
-      if (toServer) {
-        console.log('Writing to server', packetName, JSON.stringify(packet))
-        serverClient.once(packetName, function (receivedPacket) {
-          console.log('Recv', packetName)
-          try {
-            assertPacketsMatch(packet, receivedPacket)
-          } catch (e) {
-            console.log(packet, receivedPacket)
-            throw e
-          }
-          done()
-        })
-        client.write(packetName, packet)
-      } else {
-        console.log('Writing to client', packetName, JSON.stringify(packet))
-        client.once(packetName, function (receivedPacket) {
-          console.log('Recv', packetName)
-          assertPacketsMatch(packet, receivedPacket)
-          done()
-        })
-        serverClient.write(packetName, packet)
+      const packet = getFixedPacketPayload(mcData.version, packetName, toServer) ?? getValue(packetInfo, {})
+      const sender = toServer ? client : serverClient
+      const receiver = toServer ? serverClient : client
+      let original
+      let decodedParams
+      if (version.version >= 776) {
+        const encoded = sender.serializer.createPacketBuffer({ name: packetName, params: packet })
+        original = Buffer.from(encoded)
+        const decoded = receiver.deserializer.parsePacketBuffer(encoded)
+        assert.strictEqual(decoded.data.name, packetName)
+        assert.strictEqual(decoded.metadata.size, original.length)
+        assert.deepStrictEqual(encoded, original)
+        assert.deepStrictEqual(sender.serializer.createPacketBuffer(decoded.data), original)
+        decodedParams = decoded.data.params
       }
+      if (packetName === 'bundle_delimiter') {
+        // The first delimiter is held until the second one closes the bundle.
+        let received = 0
+        const onDelimiter = params => {
+          try {
+            assert.deepStrictEqual(params, decodedParams)
+          } catch (error) {
+            receiver.off(packetName, onDelimiter)
+            return done(error)
+          }
+          if (++received === 2) {
+            receiver.off(packetName, onDelimiter)
+            done()
+          }
+        }
+        receiver.on(packetName, onDelimiter)
+        sender.write(packetName, packet)
+        sender.write(packetName, packet)
+        return
+      }
+      receiver.on('packet', function onPacket (receivedPacket, metadata, raw, fullBuffer) {
+        if (metadata.name !== packetName) return
+        receiver.off('packet', onPacket)
+        try {
+          assertPacketsMatch(packetInfo, packet, receivedPacket)
+          if (original) {
+            assert.deepStrictEqual(fullBuffer, original)
+            assert.deepStrictEqual(raw, original)
+            assert.deepStrictEqual(receivedPacket, decodedParams)
+          }
+        } catch (error) {
+          return done(error)
+        }
+        done()
+      })
+      sender.write(packetName, packet)
     }
 
-    function assertPacketsMatch (p1, p2) {
-      packetInfo.forEach(function (field) {
-        assert.deepEqual(p1[field], p2[field])
-      })
+    function assertPacketsMatch (packetInfo, p1, p2) {
+      if (p1 === undefined) {
+        assert.strictEqual(p2, undefined)
+        return
+      }
+      if (Array.isArray(packetInfo)) {
+        packetInfo.forEach(function (field) {
+          assert.deepEqual(p1[field], p2[field])
+        })
+      } else {
+        assert.deepEqual(p1, p2)
+      }
       Object.keys(p1).forEach(function (field) {
         if (p1[field] !== undefined) {
           assert.ok(field in p2, 'field ' + field +
-            ' missing in p2, in p1 it has value ' + JSON.stringify(p1[field]))
+            ' missing in p2, in p1 it has value ' + inspect(p1[field]))
         }
       })
       Object.keys(p2).forEach(function (field) {
         if (p2[field] !== undefined) {
           assert.ok(field in p1, 'field ' + field + ' missing in p1, in p2 it has value ' +
-            JSON.stringify(p2[field]))
+            inspect(p2[field]))
         }
       })
     }

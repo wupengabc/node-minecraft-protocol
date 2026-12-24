@@ -75,7 +75,7 @@ describe('Client packet body observers', function () {
     assert.deepStrictEqual(errors, [])
   })
 
-  it('observes both bundle delimiters in wire order before bundled packet delivery', () => {
+  it('observes both bundle delimiters in wire order before bundled packet delivery', async () => {
     const delimiter = encode('play', 'bundle_delimiter')
     const keepAlive = encode('play', 'keep_alive', { keepAliveId: 7n })
     const observed = []
@@ -83,9 +83,11 @@ describe('Client packet body observers', function () {
     client.addPacketBodyObserver(body => observed.push(body))
     client.on('keep_alive', () => { delivered++; assert.strictEqual(observed.length, 3) })
     client.splitter.write(Buffer.concat([delimiter, keepAlive].map(frame)))
+    await new Promise(resolve => setImmediate(resolve))
     assert.strictEqual(delivered, 0)
     assert.deepStrictEqual(observed, [delimiter, keepAlive])
     client.splitter.write(frame(delimiter))
+    await new Promise(resolve => setImmediate(resolve))
     assert.deepStrictEqual(observed, [delimiter, keepAlive, delimiter])
     assert.strictEqual(delivered, 1)
   })

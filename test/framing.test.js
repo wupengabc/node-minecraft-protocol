@@ -54,13 +54,15 @@ describe('splitter readable backpressure', function () {
     const frames = makeFrames().slice(0, 24)
     const splitter = framing.createSplitter()
     let received = 0
-    const sink = new Writable({ write (body, _, done) {
-      if (++received === 1) {
-        const deadline = performance.now() + 12
-        while (performance.now() < deadline) { /* simulate a costly listener */ }
+    const sink = new Writable({
+      write (body, _, done) {
+        if (++received === 1) {
+          const deadline = performance.now() + 12
+          while (performance.now() < deadline) { /* simulate a costly listener */ }
+        }
+        done()
       }
-      done()
-    } })
+    })
     splitter.pipe(sink)
     await nextTurn()
     const finished = once(sink, 'finish')
@@ -107,10 +109,13 @@ describe('splitter readable backpressure', function () {
       const splitter = framing.createSplitter()
       let readCalls = 0
       let writeCalls = 0
-      const sink = new Writable({ highWaterMark: 1, write (_, __, done) {
-        readCalls++
-        if (!paused) done()
-      } })
+      const sink = new Writable({
+        highWaterMark: 1,
+        write (_, __, done) {
+          readCalls++
+          if (!paused) done()
+        }
+      })
       splitter.pipe(sink)
       await nextTurn()
       const closed = once(splitter, 'close')

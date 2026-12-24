@@ -6,7 +6,7 @@ const { ProtoDef } = require('protodef')
 const { ProtoDefCompiler } = require('protodef').Compiler
 const minecraft = require('../src/datatypes/minecraft')
 
-describe('26.3 vecDelta', function () {
+describe('26.3 and 26.4 vecDelta', function () {
   for (const compiled of [false, true]) {
     const label = compiled ? 'compiled' : 'interpreted'
     let proto
@@ -70,6 +70,20 @@ describe('26.3 vecDelta', function () {
       for (const hex of ['80', '000000', '0480', '0401000000000000010000']) {
         assert.throws(() => proto.read(Buffer.from(hex, 'hex'), 0, 'vecDelta'), error => error.partialReadError)
       }
+    })
+
+    it(`${label}: 26.4 places a start flag before the first step, but not before a linear delta`, function () {
+      for (const { hex, value } of fixtures) {
+        for (const startImmediately of [false, true]) {
+          const wire = Buffer.from(value.steps.length ? hex.slice(0, 2) + (startImmediately ? '01' : '00') + hex.slice(2) : hex, 'hex')
+          const expected = value.steps.length ? { ...value, startImmediately } : value
+          const { data, metadata } = proto.parsePacketBuffer('vecDeltaWithStart', wire)
+          assert.strictEqual(metadata.size, wire.length)
+          assert.deepStrictEqual(data, expected)
+          assert.deepStrictEqual(proto.createPacketBuffer('vecDeltaWithStart', data), wire)
+        }
+      }
+      assert.throws(() => proto.read(Buffer.from([2]), 0, 'vecDeltaWithStart'), error => error.partialReadError)
     })
   }
 })

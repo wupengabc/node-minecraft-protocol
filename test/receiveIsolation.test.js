@@ -40,13 +40,20 @@ function fixture ({ compression = false, encryption = false, watchdog = {} } = {
   const serializer = createSerializer({ state: 'play', isServer: true, version: '26.3' })
   function body (name, params = {}) { return serializer.createPacketBuffer({ name, params }) }
   function frame (packetBody) {
-    const payload = !compression ? packetBody : packetBody.length >= 256
-      ? Buffer.concat([varInt(packetBody.length), deflateSync(packetBody)])
-      : Buffer.concat([Buffer.from([0]), packetBody])
+    const payload = !compression
+      ? packetBody
+      : packetBody.length >= 256
+        ? Buffer.concat([varInt(packetBody.length), deflateSync(packetBody)])
+        : Buffer.concat([Buffer.from([0]), packetBody])
     return Buffer.concat([varInt(payload.length), payload])
   }
   return {
-    client, socket, writes, clientErrors, body, frame,
+    client,
+    socket,
+    writes,
+    clientErrors,
+    body,
+    frame,
     feed (...frames) {
       const bytes = Buffer.concat(frames)
       socket.push(cipher ? cipher.update(bytes) : bytes)

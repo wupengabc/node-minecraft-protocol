@@ -32,7 +32,11 @@ for (const supportedVersion of mc.supportedVersions) {
 
   const loginPacket = (client, server) => {
     if (mcData.loginPacket) {
-      return mcData.loginPacket
+      const packet = mcData.loginPacket
+      if (version.version === 776 && packet.worldState?.previousGamemode === 255) {
+        return { ...packet, worldState: { ...packet.worldState, previousGamemode: -1 } }
+      }
+      return packet
     }
     return {
       // 1.7
@@ -81,21 +85,23 @@ for (const supportedVersion of mc.supportedVersions) {
 
   function sendBroadcastMessage (server, clients, message, sender) {
     if (mcData.supportFeature('signedChat')) {
+      const component = (text) => mcData.supportFeature('chatPacketsUseNbtComponents') ? nbt.comp({ text: nbt.string(text) }) : JSON.stringify({ text })
       server.writeToClients(clients, 'player_chat', {
         globalIndex: nextChatIndex++, // 1.21.5+
+        index: 0,
         plainMessage: message,
         signedChatContent: '',
-        unsignedChatContent: JSON.stringify({ text: message }),
+        unsignedChatContent: component(message),
         type: mcData.supportFeature('chatTypeIsHolder') ? { chatType: 1 } : 0,
         senderUuid: 'd3527a0b-bc03-45d5-a878-2aafdd8c8a43', // random
-        senderName: JSON.stringify({ text: sender }),
+        senderName: component(sender ?? ''),
         senderTeam: undefined,
         timestamp: Date.now(),
         salt: 0n,
         signature: mcData.supportFeature('useChatSessions') ? undefined : Buffer.alloc(0),
         previousMessages: [],
         filterType: 0,
-        networkName: JSON.stringify({ text: sender })
+        networkName: component(sender ?? '')
       })
     } else {
       server.writeToClients(clients, 'chat', { message: JSON.stringify({ text: message }), position: 0, sender: sender || '0' })
@@ -327,7 +333,7 @@ for (const supportedVersion of mc.supportedVersions) {
         console.log('ChatTest: Player has joined')
         assert.notEqual(client.id, null)
         assert.strictEqual(client.username, username[index++])
-        broadcast(client.username + ' joined the game.')
+        broadcast(client.username + ' joined the game.', client)
         client.on('end', function () {
           broadcast(client.username + ' left the game.', client)
           if (client.username === 'player2') server.close()
@@ -539,7 +545,7 @@ for (const supportedVersion of mc.supportedVersions) {
         })
         client.write('login', loginPacket(client, server))
         client.writeBundle([
-          ['update_time', { age: 1, time: 2, clockUpdates: [] }],
+          ['update_time', { age: 1n, time: 2n, gameTime: 1n, clockUpdates: [] }],
           ['close_window', { windowId: 0 }]
         ])
       })

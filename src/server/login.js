@@ -9,6 +9,8 @@ const { mojangPublicKeyPem } = require('./constants')
 const debug = require('debug')('minecraft-protocol')
 const NodeRSA = require('node-rsa')
 const nbt = require('prismarine-nbt')
+const { createPeer, deriveSession } = require('../transforms/sessionKeys')
+const { verifySession } = require('../transforms/sessionService')
 
 /**
  * @param {import('../index').Client} client
@@ -29,6 +31,7 @@ module.exports = function (client, server, options) {
   } = options
 
   let serverId
+  let loginProtocol
 
   client.on('error', function (err) {
     clientErrorHandler(client, err)
@@ -45,6 +48,7 @@ module.exports = function (client, server, options) {
 
   function onLogin (packet) {
     const mcData = require('minecraft-data')(client.version)
+    loginProtocol = mcData.version.version
     client.supportFeature = mcData.supportFeature
 
     client.username = packet.username
@@ -85,7 +89,14 @@ module.exports = function (client, server, options) {
       }
     }
 
-    if (needToVerify) {
+    if (needToVerify && loginProtocol >= 778) {
+      const peer = createPeer()
+      const challenge = { salt: crypto.randomBytes(8).readBigInt64BE(), serverId: 'server', publicKey: peer.publicKey, shouldAuthenticate: true }
+      client.once('encryption_begin', packet => {
+        negotiateSession(peer, challenge, packet).catch(() => client.end('Failed to verify Minecraft session'))
+      })
+      client.write('encryption_begin', challenge)
+    } else if (needToVerify) {
       serverId = crypto.randomBytes(4).toString('hex')
       client.verifyToken = crypto.randomBytes(4)
       const publicKeyStrArr = server.serverKey.exportKey('pkcs8-public-pem').split('\n')
@@ -104,6 +115,24 @@ module.exports = function (client, server, options) {
     } else {
       loginClient()
     }
+  }
+
+  async function negotiateSession (peer, challenge, packet) {
+    const session = deriveSession(peer, packet.publicKey, loginProtocol, challenge, client.username, true)
+    if (packet.signature.length !== session.signature.length || !crypto.timingSafeEqual(packet.signature, session.signature)) {
+      throw new Error('Invalid login key signature')
+    }
+    const profile = await verifySession(client, options, session.authDigest)
+    if (client.ended || client._ending) return
+
+    client.uuid = profile.id.replace(/-/g, '').replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/, '$1-$2-$3-$4-$5')
+    client.username = profile.name ?? client.username
+    client.profile = profile
+    client.once('options_applied', () => {
+      client.setEncryption(...session.encryption)
+      loginClient()
+    })
+    client.write('apply_options', { options: 1 })
   }
 
   function onEncryptionKeyResponse (packet) {
@@ -172,19 +201,20 @@ module.exports = function (client, server, options) {
 
   function loginClient () {
     const isException = !!server.onlineModeExceptions[client.username.toLowerCase()]
-    if (onlineMode === false || isException) {
+    if (loginProtocol >= 778 ? !client.profile : onlineMode === false || isException) {
       client.uuid = uuid.nameToMcOfflineUUID(client.username)
     }
     options.beforeLogin?.(client)
     if (client.protocolVersion >= 27) { // 14w28a (27) added whole-protocol compression (http://wiki.vg/Protocol_History#14w28a), earlier versions per-packet compressed TODO: refactor into minecraft-data
       client.write('compress', { threshold: 256 }) // Default threshold is 256
-      client.compressionThreshold = 256
+      if (loginProtocol < 778) client.compressionThreshold = 256
     }
-    // TODO: find out what properties are on 'success' packet
     client.write('success', {
       uuid: client.uuid,
       username: client.username,
-      properties: []
+      properties: loginProtocol >= 778 ? (client.profile?.properties ?? []) : [],
+      ...(loginProtocol >= 776 ? { sessionId: server.sessionId } : {}),
+      ...(loginProtocol >= 778 ? { options: 2 } : {})
     })
     if (client.supportFeature('hasConfigurationState')) {
       client.once('login_acknowledged', onClientLoginAck)
@@ -222,6 +252,7 @@ module.exports = function (client, server, options) {
   }
 
   function onClientLoginAck () {
+    if (loginProtocol >= 778) client.compressionThreshold = 256
     client.state = states.CONFIGURATION
     if (client.supportFeature('segmentedRegistryCodecData')) {
       for (const key in options.registryCodec) {

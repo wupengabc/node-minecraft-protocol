@@ -282,6 +282,7 @@ declare module 'minecraft-protocol' {
 	export interface ServerOptions {
 		port?: number
 		host?: string
+		sessionServer?: string
 		kickTimeout?: number
 		checkTimeoutInterval?: number
 		'online-mode'?: boolean

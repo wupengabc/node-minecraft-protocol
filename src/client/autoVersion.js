@@ -5,11 +5,13 @@ const debug = require('debug')('minecraft-protocol')
 const states = require('../states')
 const minecraftData = require('minecraft-data')
 
-module.exports = function (client, options) {
+module.exports = function (client, options, connect) {
   client.wait_connect = true // don't let src/client/setProtocol proceed on socket 'connect' until 'connect_allowed'
   debug('pinging', options.host)
   // TODO: use 0xfe ping instead for better compatibility/performance? https://github.com/deathcap/node-minecraft-ping
-  ping(options, function (err, response) {
+  // The status probe is a different socket, not the gated game connection.
+  const statusOptions = { ...options, connect }
+  ping(statusOptions, function (err, response) {
     if (err) { return client.emit('error', err) }
     debug('ping response', response)
     // TODO: could also use ping pre-connect to save description, type, max players, etc.
@@ -29,17 +31,24 @@ module.exports = function (client, options) {
       .sort(function (a, b) { return b.version - a.version })
     const versions = (minecraftData.postNettyVersionsByProtocolVersion.pc[protocolVersion] || []).concat(guessFromName)
     if (versions.length === 0) {
-      client.emit('error', new Error(`Unsupported protocol version '${protocolVersion}'; try updating your packages with 'npm update'`))
+      return client.emit('error', new Error(`Unsupported protocol version '${protocolVersion}'; try updating your packages with 'npm update'`))
     }
     const minecraftVersion = versions[0].minecraftVersion
 
     debug(`Server version: ${minecraftVersion}, protocol: ${protocolVersion}`)
 
     options.version = minecraftVersion
+    options.host = statusOptions.host
+    options.port = statusOptions.port
     options.protocolVersion = protocolVersion
 
     // Reinitialize client object with new version TODO: move out of its constructor?
     client.version = minecraftVersion
+    const mcData = minecraftData(minecraftVersion)
+    options.majorVersion = mcData.version.majorVersion
+    client.protocolVersion = mcData.version.version
+    client._supportFeature = mcData.supportFeature
+    client._hasBundlePacket = mcData.supportFeature('hasBundlePacket')
     client.state = states.HANDSHAKING
 
     // Let other plugins such as Forge/FML (modinfo) respond to the ping response

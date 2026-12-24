@@ -353,6 +353,11 @@ module.exports = function (client, options) {
 
   const sliceIndexForMessage = {}
   client.on('declare_commands', (packet) => {
+    if (client.state !== states.CONFIGURATION) loadCommandTree(packet)
+  })
+  client.on('_configurationCommands', loadCommandTree)
+
+  function loadCommandTree (packet) {
     const nodes = packet?.nodes
     if (!Array.isArray(nodes) || !Array.isArray(nodes[packet.rootIndex]?.children) ||
       !validateCommandTree(nodes)) {
@@ -373,13 +378,14 @@ module.exports = function (client, options) {
       }
     }
 
+    for (const name of Object.keys(sliceIndexForMessage)) delete sliceIndexForMessage[name]
     for (const commandNode of nodes[packet.rootIndex].children) {
       const node = nodes[commandNode]
       const commandName = node?.extraNodeData?.name
       if (!commandName) continue
       visit(node, commandName, 0)
     }
-  })
+  }
 
   function signaturesForCommand (string, ts, salt, preview, acknowledgements) {
     const signatures = []

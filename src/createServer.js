@@ -1,6 +1,7 @@
 'use strict'
 
 const DefaultServerImpl = require('./server')
+const { randomUUID } = require('crypto')
 const NodeRSA = require('node-rsa')
 const plugins = [
   require('./server/handshake'),
@@ -39,6 +40,7 @@ function createServer (options = {}) {
 
   const server = new Server(mcversion.minecraftVersion, customPackets, hideErrors)
   server.mcversion = mcversion
+  server.sessionId = randomUUID()
   server.motd = motd
   server.motdMsg = motdMsg
   server.maxPlayers = maxPlayers

@@ -20,8 +20,9 @@ const mfFiles = [
   ...['blocks', 'creative', 'digging', 'entities', 'game', 'generic_place', 'inventory', 'physics', 'place_entity', 'resource_pack'].map(name => `lib/plugins/${name}.js`)
 ]
 const nmpFiles = [
-  'src/client.js', 'src/createClient.js', 'src/index.d.ts', 'src/transforms/serializer.js',
-  ...['chat', 'cookie', 'encrypt', 'play'].map(name => `src/client/${name}.js`),
+  'src/client.js', 'src/createClient.js', 'src/createServer.js', 'src/index.d.ts', 'src/version.js', 'src/server/login.js',
+  ...['encryption', 'serializer', 'sessionKeys', 'sessionService'].map(name => `src/transforms/${name}.js`),
+  ...['autoVersion', 'chat', 'compress', 'cookie', 'encrypt', 'play'].map(name => `src/client/${name}.js`),
   'src/datatypes/minecraft.js', 'src/datatypes/compiler-minecraft.js'
 ]
 
@@ -31,7 +32,8 @@ function same (first, second) {
 
 for (const file of mfFiles) same(path.join(sources, 'mineflayer', file), path.join(mfRoot, file))
 for (const file of nmpFiles) same(path.join(sources, 'node-minecraft-protocol', file), path.join(nmpRoot, file))
-for (const version of ['26.2', '26.3']) {
+const versions = ['26.2', '26.3', '26.4', '26.4.1']
+for (const version of versions) {
   const relative = `minecraft-data/data/pc/${version}/protocol.json`
   const canonical = path.join(sources, 'minecraft-data/data/pc', version, 'protocol.json')
   same(canonical, path.join(sources, 'node-minecraft-data', relative))
@@ -56,4 +58,4 @@ for (const resolve of [runtime, mf]) {
   chunks.push({ version: createRequire(entry)('./package.json').version, entry })
 }
 
-console.log(JSON.stringify({ mineflayerFiles: mfFiles.length, protocolFiles: nmpFiles.length, schemas: 2, schemaComparison: 'bytes-except-optional-final-LF', aliasesMatch: true, chunks }, null, 2))
+console.log(JSON.stringify({ mineflayerFiles: mfFiles.length, protocolFiles: nmpFiles.length, schemas: versions.length, schemaComparison: 'bytes-except-optional-final-LF', aliasesMatch: true, chunks }, null, 2))

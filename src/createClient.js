@@ -113,7 +113,7 @@ function createClient (options) {
   }
 
   function onReady () {
-    if (options.version === false) autoVersion(client, options)
+    if (options.version === false) autoVersion(client, options, userConnect)
     setProtocol(client, options)
     keepalive(client, options)
     encrypt(client, options)

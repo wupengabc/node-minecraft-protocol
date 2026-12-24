@@ -31,13 +31,22 @@ module.exports = {
       code += '}'
       return compiler.wrapCode(code)
     }],
-    topBitSetTerminatedArray: ['parametrizable', (compiler, { type, endVal }) => {
+    topBitSetTerminatedArray: ['parametrizable', (compiler, { type }) => {
       let code = 'let cursor = offset\n'
       code += 'const data = []\n'
       code += 'while (true) {\n'
       code += '  const item = ctx.u8(buffer, cursor).value\n'
-      code += '  buffer[cursor] = buffer[cursor] & 127\n'
-      code += '  const elem = ' + compiler.callType(type, 'cursor') + '\n'
+      code += '  let elem\n'
+      code += '  if ((item & 128) === 0) {\n'
+      code += '    elem = ' + compiler.callType(type, 'cursor') + '\n'
+      code += '  } else {\n'
+      code += '    buffer[cursor] = item & 127\n'
+      code += '    try {\n'
+      code += '      elem = ' + compiler.callType(type, 'cursor') + '\n'
+      code += '    } finally {\n'
+      code += '      buffer[cursor] = item\n'
+      code += '    }\n'
+      code += '  }\n'
       code += '  data.push(elem.value)\n'
       code += '  cursor += elem.size\n'
       code += '  if ((item & 128) === 0) return { value: data, size: cursor - offset }\n'
@@ -74,7 +83,8 @@ if (n !== 0) {
     `.trim())
     }],
     lpVec3: ['native', minecraft.lpVec3[0]],
-    vecDelta: ['native', minecraft.vecDelta[0]]
+    vecDelta: ['native', minecraft.vecDelta[0]],
+    vecDeltaWithStart: ['native', minecraft.vecDeltaWithStart[0]]
   },
   Write: {
     varlong: ['native', minecraft.varlong[1]],
@@ -143,7 +153,8 @@ return offset
     `.trim())
     }],
     lpVec3: ['native', minecraft.lpVec3[1]],
-    vecDelta: ['native', minecraft.vecDelta[1]]
+    vecDelta: ['native', minecraft.vecDelta[1]],
+    vecDeltaWithStart: ['native', minecraft.vecDeltaWithStart[1]]
   },
   SizeOf: {
     varlong: ['native', minecraft.varlong[2]],
@@ -206,6 +217,7 @@ return size
       `.trim())
     }],
     lpVec3: ['native', minecraft.lpVec3[2]],
-    vecDelta: ['native', minecraft.vecDelta[2]]
+    vecDelta: ['native', minecraft.vecDelta[2]],
+    vecDeltaWithStart: ['native', minecraft.vecDeltaWithStart[2]]
   }
 }

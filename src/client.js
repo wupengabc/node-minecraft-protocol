@@ -554,13 +554,13 @@ class Client extends EventEmitter {
     }
   }
 
-  setEncryption (sharedSecret) {
+  setEncryption (sharedSecret, inboundSecret = sharedSecret, outboundIv = sharedSecret, inboundIv = inboundSecret) {
     if (this.cipher != null) { this.emit('error', new Error('Set encryption twice!')) }
-    this.cipher = createCipher(sharedSecret)
+    this.cipher = createCipher(sharedSecret, outboundIv)
     this.cipher.on('error', (err) => this.emit('error', err))
     this.cipher.on('data', (buffer) => this._queueWireBuffer(buffer))
     this.cipher.on('end', () => this._finishOutbound())
-    this.decipher = createDecipher(sharedSecret)
+    this.decipher = createDecipher(inboundSecret, inboundIv)
     this.decipher.on('error', (err) => this.emit('error', err))
     this.socket.unpipe(this.splitter)
     this.socket.pipe(this.decipher).pipe(this.splitter)

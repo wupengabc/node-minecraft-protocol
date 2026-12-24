@@ -6,6 +6,7 @@ const { concat } = require('../transforms/binaryStream')
 module.exports = function (client, options) {
   client.serverFeatures = {}
   let configurationHandlers = null
+  let configurationCommands
   client.on('ping', ({ id }) => {
     if (client.state === states.CONFIGURATION) client.write('pong', { id })
   })
@@ -35,6 +36,9 @@ module.exports = function (client, options) {
   })
 
   client.once('success', onLogin)
+  client.on('declare_commands', (packet) => {
+    if (client.protocolVersion >= 778 && client.state === states.CONFIGURATION) configurationCommands = packet
+  })
 
   function onLogin (packet) {
     const mcData = require('minecraft-data')(client.version)
@@ -42,7 +46,15 @@ module.exports = function (client, options) {
     client.username = packet.username
 
     if (mcData.supportFeature('hasConfigurationState')) {
+      const compressionRequested = client.protocolVersion >= 778 && (packet.options & 2) !== 0
+      if (compressionRequested && !(client._loginCompressionThreshold >= 0)) {
+        client.end('Invalid login compression options')
+        client.emit('error', new Error('Login enabled compression without a valid threshold'))
+        return
+      }
       client.write('login_acknowledged', {})
+      if (compressionRequested) client.compressionThreshold = client._loginCompressionThreshold
+      delete client._loginCompressionThreshold
       enterConfigState(onReady)
       // Server can tell client to re-enter config state
       client.on('start_configuration', () => enterConfigState())
@@ -98,7 +110,10 @@ module.exports = function (client, options) {
         clearConfigurationHandlers()
         client.write('finish_configuration', {})
         client.state = states.PLAY
-        finishCb?.()
+        const commands = configurationCommands
+        configurationCommands = undefined
+        if (finishCb) finishCb(commands)
+        else if (commands) client.emit('_configurationCommands', commands)
       }
 
       configurationHandlers = {
@@ -121,12 +136,13 @@ module.exports = function (client, options) {
       configurationHandlers = null
     }
 
-    function onReady () {
+    function onReady (commands) {
       if (mcData.supportFeature('signedChat')) {
         if (options.disableChatSigning && client.serverFeatures.enforcesSecureChat) {
           throw new Error('"disableChatSigning" was enabled in client options, but server is enforcing secure chat')
         }
         signedChatPlugin(client, options)
+        if (commands) client.emit('_configurationCommands', commands)
       } else {
         client.on('chat', (packet) => {
           client.emit(packet.position === 0 ? 'playerChat' : 'systemChat', {
